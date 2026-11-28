@@ -1,0 +1,139 @@
+version: 2
+
+models:
+  - name: stg_restaurants
+    description: "One row for each restaurant. The view parses rating, cost and rating count. The view removes duplicate rows."
+    columns:
+      - name: restaurant_id
+        description: "Primary key of the restaurant."
+        data_tests:
+          - unique
+          - not_null
+      - name: rating
+        description: "Restaurant rating. The value is null when the raw value is '--', blank or 'NEW'."
+      - name: cost_for_two
+        description: "Cost for two people in rupees. The value is null when the raw value is blank."
+      - name: city
+        description: "City name. The first letter is upper case. The other letters are lower case."
+      - name: rating_count_min
+        description: "Smallest number of ratings in the rating count bucket."
+
+  - name: stg_users
+    description: "One row for each customer. The view does not contain email or password."
+    columns:
+      - name: customer_id
+        description: "Primary key of the customer."
+        data_tests:
+          - unique
+          - not_null
+
+  - name: stg_food
+    description: "One row for each food item."
+    columns:
+      - name: food_id
+        description: "Primary key of the food item."
+        data_tests:
+          - unique
+          - not_null
+
+  - name: stg_menu
+    description: "One row for each menu item of a restaurant."
+    columns:
+      - name: menu_id
+        description: "Primary key of the menu item."
+        data_tests:
+          - unique
+          - not_null
+      - name: restaurant_id
+        description: "Restaurant that has the menu item."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_restaurants')
+                field: restaurant_id
+
+  - name: stg_orders
+    description: "One row for each order. The view keeps the latest version of each order."
+    columns:
+      - name: order_id
+        description: "Primary key of the order."
+        data_tests:
+          - unique
+          - not_null
+      - name: order_status
+        description: "Status of the order in lower case."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["delivered", "cancelled"]
+      - name: payment_method
+        description: "Payment method of the order."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["UPI", "Card", "Cash", "Wallet"]
+      - name: delivery_minutes
+        description: "Delivery time in minutes. The value is null for a cancelled order."
+
+  - name: stg_order_items
+    description: "One row for each order item."
+    columns:
+      - name: order_item_id
+        description: "Primary key of the order item."
+        data_tests:
+          - unique
+          - not_null
+      - name: order_id
+        description: "Order that contains the item."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+
+  - name: stg_reviews
+    description: "One row for each review."
+    columns:
+      - name: review_id
+        description: "Primary key of the review."
+        data_tests:
+          - unique
+          - not_null
+
+unit_tests:
+  - name: ut_stg_restaurants_messy_values
+    description: "The view parses messy raw values. A blank cost gives a null cost_for_two."
+    model: stg_restaurants
+    given:
+      - input: source('raw', 'restaurants')
+        rows:
+          - {id: "1", rating: "--", cost: "₹ 1,200", city: " bangalore ", rating_count: "1K+ ratings"}
+          - {id: "2", rating: "4.1", cost: "", city: "Mumbai", rating_count: "Too Few Ratings"}
+    expect:
+      rows:
+        - {restaurant_id: 1, rating: null, cost_for_two: 1200, city: "Bangalore", rating_count_min: 1000}
+        - {restaurant_id: 2, rating: 4.1, cost_for_two: null, city: "Mumbai", rating_count_min: 0}
+
+  - name: ut_stg_restaurants_dedupes
+    description: "Two identical raw rows give one staging row."
+    model: stg_restaurants
+    given:
+      - input: source('raw', 'restaurants')
+        rows:
+          - {id: "7", name: "Same Place", city: "Pune", rating: "4.0", cost: "₹ 300"}
+          - {id: "7", name: "Same Place", city: "Pune", rating: "4.0", cost: "₹ 300"}
+    expect:
+      rows:
+        - {restaurant_id: 7, restaurant_name: "Same Place"}
+
+  - name: ut_stg_orders_latest_version_wins
+    description: "When an order occurs two times, the version with the latest updated_at stays."
+    model: stg_orders
+    given:
+      - input: source('raw', 'orders')
+        rows:
+          - {order_id: "1", status: "delivered", order_ts: "2024-01-01 10:00:00", updated_at: "2024-01-01 10:00:00", _source_file: "orders_batch1.csv"}
+          - {order_id: "1", status: "cancelled", order_ts: "2024-01-01 10:00:00", updated_at: "2024-01-05 10:00:00", _source_file: "orders_batch2.csv"}
+    expect:
+      rows:
+        - {order_id: 1, order_status: "cancelled"}

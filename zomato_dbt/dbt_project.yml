@@ -1,0 +1,27 @@
+# dbt project for the Zomato local data pipeline.
+# Run dbt from the project root with:
+#   --project-dir zomato_dbt --profiles-dir zomato_dbt
+name: zomato
+version: "1.0.0"
+config-version: 2
+profile: zomato
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target"]
+
+models:
+  zomato:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+    ai:
+      +schema: marts
+      +materialized: table
+      +tags: ["ai"]

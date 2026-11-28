@@ -1,0 +1,11 @@
+# dbt profile for the local DuckDB warehouse.
+# The environment variable ZOMATO_DUCKDB_PATH sets the DuckDB file.
+# The DuckDB file name is always zomato.duckdb, so the database name is zomato.
+zomato:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('ZOMATO_DUCKDB_PATH', 'data/warehouse/zomato.duckdb') }}"
+      schema: main
+      threads: 1

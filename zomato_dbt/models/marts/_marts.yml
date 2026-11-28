@@ -1,0 +1,234 @@
+version: 2
+
+models:
+  # Dimensions
+
+  - name: dim_restaurants
+    description: "Restaurant dimension. One row for each restaurant."
+    columns:
+      - name: restaurant_id
+        description: "Primary key of the restaurant."
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_customer
+    description: "Customer dimension. One row for each customer, with an age segment."
+    columns:
+      - name: customer_id
+        description: "Primary key of the customer."
+        data_tests:
+          - unique
+          - not_null
+      - name: age_segment
+        description: "Age group of the customer. The value is 'unknown' when age is null."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["18-24", "25-34", "35-44", "45+", "unknown"]
+
+  - name: dim_food
+    description: "Food dimension. One row for each food item."
+    columns:
+      - name: food_id
+        description: "Primary key of the food item."
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_date
+    description: "Date dimension. One row for each day from the first order date to the last order date."
+    columns:
+      - name: date_day
+        description: "Primary key. The calendar day."
+        data_tests:
+          - unique
+          - not_null
+      - name: day_of_week
+        description: "ISO day of the week. 1 is Monday and 7 is Sunday."
+
+  # Facts
+
+  - name: fct_orders
+    description: "Order fact. One row for each order. The model is incremental and uses a merge on order_id."
+    columns:
+      - name: order_id
+        description: "Primary key of the order."
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_id
+        description: "Customer that placed the order."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_id
+      - name: restaurant_id
+        description: "Restaurant that received the order."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_restaurants')
+                field: restaurant_id
+      - name: order_date
+        description: "Date of the order."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: order_status
+        description: "Status of the order."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["delivered", "cancelled"]
+      - name: etl_loaded_at
+        description: "Time of the dbt run that wrote the row."
+
+  - name: fact_order_items
+    description: "Order item fact. One row for each order item. The model is incremental and uses a merge on order_item_id."
+    columns:
+      - name: order_item_id
+        description: "Primary key of the order item."
+        data_tests:
+          - unique
+          - not_null
+      - name: order_id
+        description: "Order that contains the item."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: food_id
+        description: "Food item of the order item."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_food')
+                field: food_id
+      - name: order_updated_at
+        description: "updated_at value of the order. The incremental filter uses this column."
+
+  # Business marts
+
+  - name: mart_daily_city_revenue
+    description: "Revenue for each city and order date."
+    columns:
+      - name: city_day_key
+        description: "Primary key. The city and the order date, joined with '|'."
+        data_tests:
+          - unique
+          - not_null
+      - name: gmv
+        description: "Sum of order_amount of the delivered orders. The value is 0 when no order is delivered."
+      - name: aov
+        description: "Average order value of the delivered orders. The value is null when no order is delivered."
+      - name: cancel_rate
+        description: "Number of cancelled orders divided by the number of orders."
+
+  - name: mart_restaurant_performance
+    description: "Orders, revenue, delivery time and reviews for each restaurant."
+    columns:
+      - name: restaurant_id
+        description: "Primary key of the restaurant."
+        data_tests:
+          - unique
+          - not_null
+      - name: total_orders
+        description: "Number of orders. The value is 0 when the restaurant has no orders."
+      - name: aov
+        description: "Average order value of the delivered orders. The value is null when no order is delivered."
+      - name: cancel_rate
+        description: "Number of cancelled orders divided by the number of orders. The value is null when the restaurant has no orders."
+
+  - name: mart_delivery_sla
+    description: "Delivery time percentiles for each city and order hour. The model uses delivered orders only."
+    columns:
+      - name: city_hour_key
+        description: "Primary key. The city and the order hour, joined with '|'."
+        data_tests:
+          - unique
+          - not_null
+      - name: p50_delivery_minutes
+        description: "Median delivery time in minutes."
+      - name: p90_delivery_minutes
+        description: "90th percentile of the delivery time in minutes."
+      - name: pct_within_30_min
+        description: "Share of delivered orders with a delivery time of 30 minutes or less."
+
+unit_tests:
+  - name: ut_daily_city_revenue_all_cancelled
+    description: "When all orders of a city and day are cancelled, gmv is 0, aov is null and cancel_rate is 1."
+    model: mart_daily_city_revenue
+    given:
+      - input: ref('fct_orders')
+        rows:
+          - {order_id: 1, restaurant_id: 1, order_date: "2024-01-01", order_status: "cancelled", order_amount: 250.00}
+          - {order_id: 2, restaurant_id: 1, order_date: "2024-01-01", order_status: "cancelled", order_amount: 300.00}
+      - input: ref('dim_restaurants')
+        rows:
+          - {restaurant_id: 1, city: "Pune"}
+    expect:
+      rows:
+        - {city_day_key: "Pune|2024-01-01", orders: 2, delivered_orders: 0, cancelled_orders: 2, gmv: 0, aov: null, cancel_rate: 1.0}
+
+  - name: ut_restaurant_performance_no_orders
+    description: "A restaurant without orders has total_orders 0, gmv 0 and a null aov."
+    model: mart_restaurant_performance
+    given:
+      - input: ref('dim_restaurants')
+        rows:
+          - {restaurant_id: 1, restaurant_name: "Busy Place", city: "Pune"}
+          - {restaurant_id: 99, restaurant_name: "Empty Place", city: "Delhi"}
+      - input: ref('fct_orders')
+        rows:
+          - {order_id: 1, restaurant_id: 1, order_status: "delivered", order_amount: 100.00, delivery_minutes: 25}
+      - input: ref('stg_reviews')
+        rows:
+          - {review_id: 1, restaurant_id: 1, review_rating: 4}
+    expect:
+      rows:
+        - {restaurant_id: 1, total_orders: 1, delivered_orders: 1, gmv: 100.00, aov: 100.0, cancel_rate: 0.0, review_count: 1}
+        - {restaurant_id: 99, total_orders: 0, delivered_orders: 0, gmv: 0, aov: null, cancel_rate: null, review_count: 0}
+
+  - name: ut_delivery_sla_percentiles
+    description: "The model ignores cancelled orders. Minutes 10, 20 and 30 give p50 20 and p90 28."
+    model: mart_delivery_sla
+    given:
+      - input: ref('fct_orders')
+        rows:
+          - {order_id: 1, restaurant_id: 1, order_hour: 12, order_status: "delivered", delivery_minutes: 10}
+          - {order_id: 2, restaurant_id: 1, order_hour: 12, order_status: "delivered", delivery_minutes: 20}
+          - {order_id: 3, restaurant_id: 1, order_hour: 12, order_status: "delivered", delivery_minutes: 30}
+          - {order_id: 4, restaurant_id: 1, order_hour: 12, order_status: "cancelled", delivery_minutes: null}
+      - input: ref('dim_restaurants')
+        rows:
+          - {restaurant_id: 1, city: "Pune"}
+    expect:
+      rows:
+        - {city_hour_key: "Pune|12", delivered_orders: 3, p50_delivery_minutes: 20.0, p90_delivery_minutes: 28.0, pct_within_30_min: 1.0}
+
+  - name: ut_dim_customer_age_segments
+    description: "Each age goes into the correct age segment. A null age gives 'unknown'."
+    model: dim_customer
+    given:
+      - input: ref('stg_users')
+        rows:
+          - {customer_id: 1, age: 18}
+          - {customer_id: 2, age: 24}
+          - {customer_id: 3, age: 25}
+          - {customer_id: 4, age: 44}
+          - {customer_id: 5, age: 45}
+          - {customer_id: 6, age: null}
+    expect:
+      rows:
+        - {customer_id: 1, age_segment: "18-24"}
+        - {customer_id: 2, age_segment: "18-24"}
+        - {customer_id: 3, age_segment: "25-34"}
+        - {customer_id: 4, age_segment: "35-44"}
+        - {customer_id: 5, age_segment: "45+"}
+        - {customer_id: 6, age_segment: "unknown"}

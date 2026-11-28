@@ -1,0 +1,15 @@
+version: 2
+
+snapshots:
+  - name: snap_restaurants
+    description: >-
+      SCD2 history of the restaurants. The snapshot adds a new row when
+      rating, cost_for_two, cuisine or rating_count_bucket changes.
+      The current row of each restaurant has a null dbt_valid_to.
+      The snapshot does not record deleted restaurants.
+    relation: ref('stg_restaurants')
+    config:
+      schema: snapshots
+      unique_key: restaurant_id
+      strategy: check
+      check_cols: ["rating", "cost_for_two", "cuisine", "rating_count_bucket"]

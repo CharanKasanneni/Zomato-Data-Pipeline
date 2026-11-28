@@ -1,0 +1,69 @@
+version: 2
+
+sources:
+  - name: ai
+    description: "Tables that the Python enrichment step writes. The step runs before the ai models."
+    schema: ai
+    config:
+      tags: ["ai"]
+    tables:
+      - name: review_enriched
+        description: "Sentiment and topic of each review. One row for each review_id."
+        columns:
+          - name: review_id
+            description: "Primary key of the review."
+            data_tests:
+              - unique
+              - not_null
+          - name: sentiment
+            description: "Sentiment label of the review."
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["positive", "negative", "neutral"]
+          - name: sentiment_score
+            description: "Sentiment score from -1 (negative) to 1 (positive)."
+          - name: topic
+            description: "Main topic of the review."
+            data_tests:
+              - accepted_values:
+                  arguments:
+                    values: ["food_quality", "delivery", "price", "packaging", "service", "other"]
+          - name: method
+            description: "Method that gave the values: 'vader' or '<provider>:<model>'."
+          - name: enriched_at
+            description: "Time of the enrichment run that wrote the row."
+
+models:
+  - name: mart_review_insights
+    description: "Review insights for each restaurant and topic. One row for each restaurant and topic."
+    columns:
+      - name: restaurant_topic_key
+        description: "Primary key. The restaurant_id and the topic, joined with '|'."
+        data_tests:
+          - unique
+          - not_null
+      - name: restaurant_id
+        description: "Restaurant of the reviews."
+        data_tests:
+          - not_null
+      - name: restaurant_name
+        description: "Name of the restaurant."
+      - name: city
+        description: "City of the restaurant."
+      - name: topic
+        description: "Topic of the reviews."
+        data_tests:
+          - not_null
+      - name: review_count
+        description: "Number of enriched reviews."
+      - name: positive_count
+        description: "Number of positive reviews."
+      - name: negative_count
+        description: "Number of negative reviews."
+      - name: neutral_count
+        description: "Number of neutral reviews."
+      - name: avg_sentiment_score
+        description: "Average sentiment score of the reviews."
+      - name: avg_review_rating
+        description: "Average star rating of the reviews."

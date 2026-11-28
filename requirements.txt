@@ -1,0 +1,16 @@
+duckdb>=1.4
+dbt-core>=1.9,<2
+dbt-duckdb>=1.9
+pandas
+numpy
+faker
+scikit-learn
+vaderSentiment
+streamlit
+psycopg[binary]>=3.2
+pytest
+
+# Optional LLM providers. The project runs without them.
+# Install one only if you set LLM_PROVIDER=openai or LLM_PROVIDER=anthropic.
+# openai>=1.40
+# anthropic>=1.0
